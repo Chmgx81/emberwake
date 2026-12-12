@@ -4,10 +4,10 @@ Triggered manually by the user (never scheduled). Runs on-behalf-of the
 triggering user so the Gmail connector sends from their own account.
 """
 
-import asyncio
 import base64
 import html
 import json
+import re
 from typing import Any
 
 import pydantic
@@ -28,7 +28,7 @@ from mistralai.workflows.plugins.mistralai.connectors import (
 
 gmail_connector = connector("gmail")
 
-HN_API_BASE = "https://hacker-news.firebaseio.com/v0"
+HN_FRONT_PAGE_URL = "https://news.ycombinator.com/"
 TTS_MODEL = "voxtral-mini-tts-3-0"
 DEFAULT_VOICE_ID = "gb_jane_neutral"
 MAX_DIGEST_STORIES = 12
@@ -72,34 +72,49 @@ class HnDigestResult(pydantic.BaseModel):
     message_id: str | None
 
 
+def _parse_front_page(page_html: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for chunk in page_html.split('<tr class="athing')[1:]:
+        id_match = re.match(r'[^>]*id="(\d+)"', chunk)
+        title_match = re.search(
+            r'<span class="titleline"><a href="([^"]*)"[^>]*>(.*?)</a>',
+            chunk,
+            re.DOTALL,
+        )
+        if not id_match or not title_match:
+            continue
+        score_match = re.search(r'<span class="score"[^>]*>\s*(\d+)', chunk)
+        user_match = re.search(r'<a href="user\?id=[^"]+"[^>]*>([^<]+)</a>', chunk)
+        title = html.unescape(re.sub(r"<[^>]+>", "", title_match.group(2))).strip()
+        url = title_match.group(1)
+        if url and not url.startswith("http"):
+            url = f"https://news.ycombinator.com/{url}"
+        items.append(
+            {
+                "id": int(id_match.group(1)),
+                "type": "story",
+                "title": title,
+                "url": url,
+                "score": int(score_match.group(1)) if score_match else None,
+                "by": user_match.group(1).strip() if user_match else "",
+            }
+        )
+    return items
+
+
 @workflows.activity(name="fetch-hn-front-page")
 async def fetch_hn_front_page(max_items: int) -> list[dict[str, Any]]:
     import httpx
 
-    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-        response = await client.get(f"{HN_API_BASE}/frontpage.json")
+    async with httpx.AsyncClient(
+        timeout=30.0,
+        follow_redirects=True,
+        headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"},
+    ) as client:
+        response = await client.get(HN_FRONT_PAGE_URL)
         response.raise_for_status()
-        ids: list[int] = response.json()[:max_items]
 
-        semaphore = asyncio.Semaphore(8)
-
-        async def get_item(item_id: int) -> dict[str, Any] | None:
-            async with semaphore:
-                item_response = await client.get(f"{HN_API_BASE}/item/{item_id}.json")
-                item_response.raise_for_status()
-                return item_response.json()
-
-        items = await asyncio.gather(*(get_item(item_id) for item_id in ids))
-
-    return [
-        item
-        for item in items
-        if item
-        and item.get("type") in {"story", "job"}
-        and not item.get("deleted")
-        and not item.get("dead")
-        and item.get("title")
-    ]
+    return _parse_front_page(response.text)[:max_items]
 
 
 def _item_listing(items: list[dict[str, Any]]) -> str:

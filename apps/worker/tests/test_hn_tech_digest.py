@@ -145,6 +145,36 @@ def stubbed_activities(monkeypatch: pytest.MonkeyPatch) -> list:
     ]
 
 
+SAMPLE_FRONT_PAGE = """
+<tr class="athing submission" id="101"><td class="title"><span class="titleline"><a href="https://example.com/ai-sec">New AI security bug bounty program</a><span class="sitebit comhead"> (<a href="from?site=example.com"><span class="sitestr">example.com</span></a>)</span></span></td></tr>
+<tr><td class="subtext"><span class="subline"><span class="score" id="score_101">321 points</span> by <a href="user?id=alice">alice</a> <span class="age"><a href="item?id=101">2 hours ago</a></span> | <a href="item?id=101">88&nbsp;comments</a></span></td></tr>
+<tr class="athing submission" id="102"><td class="title"><span class="titleline"><a href="item?id=102">Ask HN: Remote AI security internships?</a></span></td></tr>
+<tr><td class="subtext"><span class="subline"><span class="score" id="score_102">57 points</span> by <a href="user?id=bob">bob</a> <span class="age"><a href="item?id=102">4 hours ago</a></span> | <a href="item?id=102">120&nbsp;comments</a></span></td></tr>
+"""
+
+
+def test_parse_front_page_extracts_stories() -> None:
+    items = mod._parse_front_page(SAMPLE_FRONT_PAGE)
+    assert items == [
+        {
+            "id": 101,
+            "type": "story",
+            "title": "New AI security bug bounty program",
+            "url": "https://example.com/ai-sec",
+            "score": 321,
+            "by": "alice",
+        },
+        {
+            "id": 102,
+            "type": "story",
+            "title": "Ask HN: Remote AI security internships?",
+            "url": "https://news.ycombinator.com/item?id=102",
+            "score": 57,
+            "by": "bob",
+        },
+    ]
+
+
 async def test_hn_tech_digest_end_to_end(temporal_env, stubbed_activities) -> None:
     async with create_test_worker(
         temporal_env,
