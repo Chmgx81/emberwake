@@ -41,6 +41,22 @@ required-environments = [
 # that never asked for one. Nothing here needs the exemption today. uv still allows a pre-release
 # for a direct specifier that names it, so a future rc pin needs no setting here.
 
+# mistralai-workflows imports LoggingHandler from opentelemetry.sdk._logs, which opentelemetry-sdk
+# removed in 1.46.0; pin the whole OTel family to the last 1.45.x line that still exports it.
+constraint-dependencies = [
+    "opentelemetry-api==1.45.3",
+    "opentelemetry-sdk==1.45.3",
+    "opentelemetry-proto==1.45.3",
+    "opentelemetry-exporter-otlp-proto-common==1.45.3",
+    "opentelemetry-exporter-otlp-common==0.66b3",
+    "opentelemetry-exporter-otlp-proto-http==1.45.3",
+    "opentelemetry-exporter-http-transport==0.66b3",
+    "opentelemetry-instrumentation==0.66b3",
+    "opentelemetry-instrumentation-httpx==0.66b3",
+    "opentelemetry-semantic-conventions==0.66b3",
+    "opentelemetry-util-http==0.66b3",
+]
+
 [tool.uv.sources]
 
 # Globs, not an enumeration, so the member set follows capability selection with no hand-editing. A
@@ -55,3 +71,9 @@ members = [
 ]
 # `apps/web` is the only non-Python app matched by `apps/*`.
 exclude = ["apps/web"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.25.3",
+]
