@@ -153,6 +153,35 @@ SAMPLE_FRONT_PAGE = """
 """
 
 
+def test_extract_json_strips_fences_and_prose() -> None:
+    assert mod._extract_json('{"stories": []}') == '{"stories": []}'
+    assert mod._extract_json('```json\n{"stories": []}\n```') == '{"stories": []}'
+    assert (
+        mod._extract_json('Here you go: {"stories": []} hope that helps')
+        == '{"stories": []}'
+    )
+
+
+def test_message_text_joins_chunks_and_skips_thinking() -> None:
+    class _Chunk:
+        def __init__(self, text: str | None) -> None:
+            self.text = text
+
+    class _Response:
+        class _Choice:
+            class _Message:
+                content = [_Chunk(None), _Chunk("hello "), _Chunk("world")]
+
+            message = _Message()
+
+        choices = [_Choice()]
+
+    assert mod._message_text(_Response()) == "hello world"
+    str_response = _Response()
+    str_response.choices[0].message.content = "plain"
+    assert mod._message_text(str_response) == "plain"
+
+
 def test_parse_front_page_extracts_stories() -> None:
     items = mod._parse_front_page(SAMPLE_FRONT_PAGE)
     assert items == [

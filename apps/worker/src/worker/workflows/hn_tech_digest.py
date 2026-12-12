@@ -17,7 +17,6 @@ from mistralai.workflows.plugins.mistralai import (
     ChatCompletionRequest,
     SystemMessage,
     UserMessage,
-    chat_parse_to_model,
     mistralai_chat_complete,
 )
 from mistralai.workflows.plugins.mistralai.connectors import (
@@ -117,6 +116,25 @@ async def fetch_hn_front_page(max_items: int) -> list[dict[str, Any]]:
     return _parse_front_page(response.text)[:max_items]
 
 
+def _message_text(response: Any) -> str:
+    content = response.choices[0].message.content
+    if isinstance(content, str):
+        return content
+    return "".join(chunk.text for chunk in content if getattr(chunk, "text", None))
+
+
+def _extract_json(text: str) -> str:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return cleaned[start : end + 1]
+    return cleaned
+
+
 def _item_listing(items: list[dict[str, Any]]) -> str:
     lines = []
     for item in items:
@@ -161,13 +179,16 @@ async def build_tech_digest(items: list[dict[str, Any]], model: str) -> Digest:
                     "- source: the site domain for external links, or 'Hacker News' for self posts.\n"
                     "- summary: 1-2 sentences on what happened and why it matters for someone "
                     "aiming at AI/agent security engineering; for career items, say what the role "
-                    "or event is and whether it is remote-friendly.\n\n"
+                    "or event is and whether it is remote-friendly.\n"
+                    '- Respond with ONLY the JSON object: {"stories": [...]}, no prose.\n\n'
                     f"Listing:\n{listing}"
                 )
             ),
         ],
+        response_format={"type": "json_object"},
     )
-    return await chat_parse_to_model(Digest, request)
+    response = await mistralai_chat_complete(request)
+    return Digest.model_validate(json.loads(_extract_json(_message_text(response))))
 
 
 @workflows.activity(name="write-podcast-script")
@@ -195,8 +216,7 @@ async def write_podcast_script(digest: Digest, model: str) -> str:
         ],
     )
     response = await mistralai_chat_complete(request)
-    content = response.choices[0].message.content
-    return content if isinstance(content, str) else str(content)
+    return _message_text(response)
 
 
 @workflows.activity(name="synthesize-podcast-audio")
